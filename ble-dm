@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""
+CUPS backend: ble-dm  —  dual-mode BLE printers.
+
+Wraps /usr/lib/cups/backend/ble with a BR/EDR toggle around the print job.
+Required for printers like POLONO PM220S whose firmware advertises both
+BR/EDR + LE: BlueZ defaults to BR/EDR transport, hits
+'br-connection-profile-unavailable', and never reaches BLE. Putting hci0
+into LE-only mode for the duration of the job avoids this.
+
+Device URI: ble-dm://<MAC>   (same MAC format as the ble:// backend accepts)
+
+Side effect: the controller leaves BR/EDR temporarily while printing — any
+classic BT audio peer (e.g. the soundcore Q45 speaker on this host) will
+drop for ~5–10 sec per job and auto-reconnect after.
+"""
+
+import os
+import subprocess
+import sys
+import time
+
+BLE_BACKEND = "/usr/lib/cups/backend/ble"
+BTMGMT = ["btmgmt", "--index", "0"]
+
+
+def log(msg):
+    print(f"DEBUG[ble-dm]: {msg}", file=sys.stderr, flush=True)
+
+
+def set_bredr(state):
+    """state: 'off' or 'on'. Power-cycles the controller to apply."""
+    subprocess.run(BTMGMT + ["power", "off"], capture_output=True, timeout=10)
+    subprocess.run(BTMGMT + ["bredr", state], capture_output=True, timeout=10)
+    subprocess.run(BTMGMT + ["power", "on"], capture_output=True, timeout=10)
+    time.sleep(3)
+
+
+def main():
+    # Discovery mode: announce the dual-mode printer(s).
+    if len(sys.argv) == 1:
+        print('network ble-dm://31:9D:CA:3F:23:5B "POLONO" '
+              '"POLONO PM220S (BLE dual-mode)" '
+              '"MFG:POLONO;CMD:TSPL;MDL:PM220S;" ""')
+        sys.exit(0)
+
+    if len(sys.argv) < 6:
+        print(f"Usage: {sys.argv[0]} job-id user title copies options [file]",
+              file=sys.stderr)
+        sys.exit(1)
+
+    # Rewrite DEVICE_URI from ble-dm:// to ble:// for the inner backend.
+    incoming = os.environ.get("DEVICE_URI", "")
+    inner_uri = incoming.replace("ble-dm://", "ble://", 1)
+    env = os.environ.copy()
+    env["DEVICE_URI"] = inner_uri
+    log(f"DEVICE_URI {incoming!r} -> {inner_uri!r}")
+
+    log("toggling BR/EDR off for print")
+    set_bredr("off")
+    try:
+        rc = subprocess.run(
+            [BLE_BACKEND] + sys.argv[1:],
+            env=env,
+            stdin=sys.stdin,
+        ).returncode
+        log(f"inner ble backend returned {rc}")
+    finally:
+        log("restoring BR/EDR on")
+        set_bredr("on")
+    sys.exit(rc)
+
+
+if __name__ == "__main__":
+    main()
