@@ -1,0 +1,67 @@
+title = "secret scanning (homelab canonical)"
+
+[extend]
+# Load gitleaks' ~150 built-in rules IN ADDITION to the homelab custom rules
+# below. Without this, [[rules]] REPLACE the defaults and disable
+# GitHub-PAT/AWS/Telegram/JWT/private-key/generic detection.
+useDefault = true
+
+[allowlist]
+description = "Global allowlist for placeholders and intentionally ignored files"
+regexes = [
+  "(?i)(your[-_ ](api[-_ ]key|token|secret)|CHANGE_ME|REPLACE_ME|example(-)?(password|token|key))",
+  "\\{\\{.*\\}\\}",
+  "\\$\\{.*\\}",
+  "vault:secret/.*",
+  "valueFrom:.*secretKeyRef",
+  "<password-from-vault>",
+  "<get-from-vault>",
+]
+files = [
+  "(?i)vault-credentials\\.md",
+  "(?i)kubeconfig.*",
+  "(?i).*\\.tfvars",
+  "(?i).*\\.pem",
+  "(?i).*\\.key",
+  "(?i).*\\.pkcs12",
+  "(?i).*\\.p12",
+  "(?i).*\\.keystore",
+]
+paths = [
+  "\\.secrets\\.baseline$",
+  "(?i)^node_modules/",
+  "(?i)^venv/",
+  "(?i)^\\.terraform/",
+  "(?i)^test_output/",
+]
+
+# Homelab-specific patterns (augment the defaults)
+[[rules]]
+id = "homelab-postgres-password"
+description = "PostgreSQL password in connection strings"
+regex = '''postgresql://[^:]+:([^@]{20,})@'''
+secretGroup = 1
+
+[[rules]]
+id = "homelab-vault-token"
+description = "HashiCorp Vault token"
+regex = '''(?i)(vault[-_]?token|VAULT_TOKEN)['"]?\s*[:=]\s*['"]?([a-zA-Z0-9._-]{20,})'''
+secretGroup = 2
+
+[[rules]]
+id = "homelab-api-key"
+description = "API keys in configuration"
+regex = '''(?i)(api[-_]?key|apikey)['"]?\s*[:=]\s*['"]?([a-zA-Z0-9_\-]{32,})'''
+secretGroup = 2
+
+[[rules]]
+id = "homelab-redis-password"
+description = "Redis password"
+regex = '''(?i)redis[-_]?password['"]?\s*[:=]\s*['"]?([a-zA-Z0-9_\-]{16,})'''
+secretGroup = 1
+
+[[rules]]
+id = "homelab-minio-credentials"
+description = "MinIO access/secret keys"
+regex = '''(?i)(minio[-_](access|secret)[-_]key)['"]?\s*[:=]\s*['"]?([a-zA-Z0-9_\-]{16,})'''
+secretGroup = 3
